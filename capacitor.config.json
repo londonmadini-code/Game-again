@@ -1,0 +1,8 @@
+{
+  "appId": "com.again.game",
+  "appName": "AGAIN.",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

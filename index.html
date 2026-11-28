@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#090817">
+<title>AGAIN. — Phase 1</title>
+<style>
+:root{color-scheme:dark;--cyan:#58f5ff;--pink:#ff4fd8;--bg:#090817}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;touch-action:none;overscroll-behavior:none}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;color:#f5f4ff}
+.top{position:absolute;top:max(14px,env(safe-area-inset-top));left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start}
+.brand{font-size:13px;letter-spacing:.24em;font-weight:900;color:var(--cyan);text-shadow:0 0 16px #58f5ff66}
+.stats{text-align:right;font-size:11px;letter-spacing:.12em;color:#aaa8c8}
+.stats strong{display:block;font-size:22px;letter-spacing:0;color:white}
+#pause{pointer-events:auto;border:1px solid #ffffff33;background:#17152a;color:white;border-radius:50%;width:38px;height:38px;font-size:16px}
+.bottom{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));left:16px;right:16px;text-align:center;color:#9d9ab8;font-size:10px;letter-spacing:.15em}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(180deg,#090817bb,#090817ee);color:white}
+.panel{width:min(390px,100%);text-align:center;border:1px solid #ffffff20;border-radius:24px;padding:28px 22px;background:linear-gradient(145deg,#19162fdd,#0d0b1ddd);box-shadow:0 0 55px #7b43ff18}
+.logo{font-size:clamp(42px,13vw,66px);font-weight:1000;letter-spacing:-.08em;line-height:1;color:white;text-shadow:0 0 18px #58f5ff77}
+.logo span{color:var(--cyan)}
+.tag{margin:10px 0 24px;color:#aaa8c8;font-size:10px;letter-spacing:.28em}
+#orb{width:76px;height:76px;margin:0 auto 22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 4%,#b9ffff 8%,#58f5ff 30%,#1784bd 62%,#11152e 76%);box-shadow:0 0 18px #58f5ff,0 0 48px #58f5ff66;animation:breathe 2s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.12);filter:hue-rotate(18deg)}}
+h1{font-size:19px;margin:0 0 8px}
+p{color:#b8b5d0;font-size:13px;line-height:1.55;margin:8px 0 20px}
+.primary{border:0;border-radius:999px;padding:14px 28px;background:linear-gradient(90deg,#58f5ff,#a78bfa);color:#090817;font-weight:900;letter-spacing:.14em;font-size:12px;min-width:180px;box-shadow:0 0 25px #58f5ff44}
+.small{font-size:10px;color:#77748f;margin-top:16px}
+.hidden{display:none!important}
+#toast{position:fixed;top:23%;left:0;right:0;text-align:center;color:#fff;font-size:12px;letter-spacing:.18em;text-shadow:0 0 12px var(--pink);pointer-events:none;opacity:0;transition:opacity .2s}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div><div class="brand">AGAIN.</div><div style="font-size:9px;color:#77748f;letter-spacing:.18em;margin-top:3px">ECHO SURVIVAL // PROTOTYPE</div></div>
+  <div style="display:flex;gap:12px;align-items:center">
+   <div class="stats">SCORE<strong id="score">0</strong></div>
+   <button id="pause" aria-label="Pause">Ⅱ</button>
+  </div>
+ </div>
+ <div class="bottom" id="hint">TOUCH ANYWHERE · YOUR GLOW FOLLOWS</div>
+</div>
+<div id="toast"></div>
+<div id="overlay">
+ <div class="panel">
+  <div class="logo">AGAIN<span>.</span></div>
+  <div class="tag">YOUR PAST IS CATCHING UP</div>
+  <div id="orb"></div>
+  <h1 id="headline">Don't meet your echo.</h1>
+  <p id="message">Touch anywhere in the arena. Your glowing friend follows your finger. After a short delay, your past movement returns as an echo. Avoid it for as long as you can.</p>
+  <button class="primary" id="start">START RUN</button>
+  <div class="small">PHASE 1 · TOUCH-ONLY MOVEMENT · OFFLINE</div>
+ </div>
+</div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d',{alpha:false});
+const scoreEl=document.getElementById('score'),overlay=document.getElementById('overlay');
+const headline=document.getElementById('headline'),message=document.getElementById('message');
+const startBtn=document.getElementById('start'),pauseBtn=document.getElementById('pause'),hint=document.getElementById('hint'),toast=document.getElementById('toast');
+let W=0,H=0,DPR=1, running=false,paused=false,dead=false,last=0,elapsed=0,score=0;
+let player={x:0,y:0,tx:0,ty:0,r:10};
+let pointer={x:0,y:0,active:false};
+let history=[],echoes=[],hazards=[],particles=[],spawnClock=0,toastTimer=0;
+const TAU=Math.PI*2;
+function resize(){
+ W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio||1,1.5);
+ canvas.width=Math.round(W*DPR);canvas.height=Math.round(H*DPR);
+ ctx.setTransform(DPR,0,0,DPR,0,0);
+ if(!running){player.x=W/2;player.y=H*.55;player.tx=player.x;player.ty=player.y}
+}
+addEventListener('resize',resize,{passive:true});resize();
+function pos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+canvas.addEventListener('pointerdown',e=>{if(!running||paused)return;const p=pos(e);pointer={...p,active:true};player.tx=p.x;player.ty=p.y;});
+canvas.addEventListener('pointermove',e=>{if(!running||paused)return;const p=pos(e);pointer={...p,active:true};player.tx=p.x;player.ty=p.y;});
+canvas.addEventListener('pointerup',()=>{pointer.active=false});
+canvas.addEventListener('pointercancel',()=>{pointer.active=false});
+function say(t){toast.textContent=t;toast.style.opacity=1;toastTimer=1.2}
+function reset(){
+ elapsed=0;score=0;spawnClock=0;history=[];echoes=[];hazards=[];particles=[];
+ player={x:W/2,y:H*.56,tx:W/2,ty:H*.56,r:10};
+ pointer={x:player.x,y:player.y,active:false};dead=false;paused=false;scoreEl.textContent='0';
+}
+function begin(){reset();running=true;overlay.classList.add('hidden');hint.textContent='TOUCH ANYWHERE · YOUR GLOW FOLLOWS';last=performance.now();requestAnimationFrame(loop)}
+function endRun(){
+ running=false;dead=true;
+ headline.textContent='THE ECHO FOUND YOU.';
+ message.innerHTML=`You survived <b>${elapsed.toFixed(1)} seconds</b> and scored <b>${score}</b>. Your past caught up. Ready to try again?`;
+ startBtn.textContent='AGAIN';
+ overlay.classList.remove('hidden');
+}
+startBtn.addEventListener('click',begin);
+pauseBtn.addEventListener('click',()=>{
+ if(!running)return;
+ paused=!paused;pauseBtn.textContent=paused?'▶':'Ⅱ';
+ hint.textContent=paused?'PAUSED':'TOUCH ANYWHERE · YOUR GLOW FOLLOWS';
+ if(!paused){last=performance.now();requestAnimationFrame(loop)}
+});
+function addParticle(x,y,color,n=5){for(let i=0;i<n;i++){const a=Math.random()*TAU,s=20+Math.random()*95;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.35+Math.random()*.45,max:.8,color,r:1+Math.random()*2})}}
+function spawnHazard(){
+ const margin=26,side=Math.floor(Math.random()*4);let x,y;
+ if(side===0){x=margin+Math.random()*(W-2*margin);y=-20}
+ else if(side===1){x=W+20;y=margin+Math.random()*(H-2*margin)}
+ else if(side===2){x=margin+Math.random()*(W-2*margin);y=H+20}
+ else{x=-20;y=margin+Math.random()*(H-2*margin)}
+ const dx=player.x-x,dy=player.y-y,len=Math.hypot(dx,dy)||1,speed=48+Math.min(elapsed*2.1,105);
+ hazards.push({x,y,vx:dx/len*speed,vy:dy/len*speed,r:7+Math.random()*3,phase:Math.random()*TAU});
+}
+function update(dt){
+ elapsed+=dt;score=Math.floor(elapsed*10);scoreEl.textContent=score;
+ // Smooth, finger-follow movement. No on-screen movement controls.
+ const follow=1-Math.pow(.0008,dt);
+ player.x+=(player.tx-player.x)*follow;player.y+=(player.ty-player.y)*follow;
+ player.x=Math.max(player.r+5,Math.min(W-player.r-5,player.x));
+ player.y=Math.max(player.r+65,Math.min(H-player.r-55,player.y));
+ history.push({t:elapsed,x:player.x,y:player.y});
+ // One echo repeats the player's position from 2.25 seconds ago.
+ const delay=2.25;
+ while(history.length&&history[0].t<elapsed-delay-.12)history.shift();
+ const old=history.find(p=>p.t>=elapsed-delay);
+ if(old){echoes=[{x:old.x,y:old.y,age:elapsed-old.t}];}
+ spawnClock+=dt;
+ const interval=Math.max(.58,1.65-elapsed*.012);
+ if(spawnClock>interval){spawnClock=0;if(hazards.length<8)spawnHazard()}
+ for(const h of hazards){h.x+=h.vx*dt;h.y+=h.vy*dt;h.phase+=dt*4}
+ hazards=hazards.filter(h=>h.x>-45&&h.x<W+45&&h.y>-45&&h.y<H+45);
+ for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;p.vx*=.97;p.vy*=.97}
+ particles=particles.filter(p=>p.life>0);
+ if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)toast.style.opacity=0}
+ // Echo collision
+ for(const e of echoes){if(Math.hypot(player.x-e.x,player.y-e.y)<player.r+9){addParticle(player.x,player.y,'#ff4fd8',22);endRun();return}}
+ // Hazard collision
+ for(const h of hazards){if(Math.hypot(player.x-h.x,player.y-h.y)<player.r+h.r){addParticle(player.x,player.y,'#ff4fd8',22);endRun();return}}
+}
+function glow(x,y,r,color,blur){ctx.save();ctx.shadowColor=color;ctx.shadowBlur=blur;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();ctx.restore()}
+function draw(){
+ ctx.fillStyle='#090817';ctx.fillRect(0,0,W,H);
+ // Subtle grid
+ ctx.strokeStyle='#ffffff08';ctx.lineWidth=1;const step=36;
+ for(let x=(W%step)/2;x<W;x+=step){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ for(let y=(H%step)/2;y<H;y+=step){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ // Arena boundary glow
+ ctx.strokeStyle='#58f5ff20';ctx.lineWidth=1;ctx.strokeRect(10,58,W-20,H-116);
+ // Echo trail
+ if(history.length>2){
+  const cutoff=elapsed-2.25;
+  const past=history.filter(p=>p.t<cutoff+.18);
+  if(past.length>1){ctx.beginPath();past.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle='#ff4fd822';ctx.lineWidth=2;ctx.stroke()}
+ }
+ // Hazards
+ for(const h of hazards){glow(h.x,h.y,h.r,'#ff4fd8',17);ctx.strokeStyle='#ffd0f5';ctx.lineWidth=1;ctx.beginPath();ctx.arc(h.x,h.y,h.r+3+Math.sin(h.phase)*1.5,0,TAU);ctx.stroke()}
+ // Echo
+ for(const e of echoes){ctx.save();ctx.globalAlpha=.78;glow(e.x,e.y,player.r+2,'#ff4fd8',22);ctx.strokeStyle='#ffd2f4';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(e.x,e.y,player.r+6,0,TAU);ctx.stroke();ctx.restore()}
+ // Player orb
+ const g=ctx.createRadialGradient(player.x-3,player.y-4,1,player.x,player.y,player.r+8);
+ g.addColorStop(0,'#ffffff');g.addColorStop(.22,'#caffff');g.addColorStop(.58,'#58f5ff');g.addColorStop(1,'#14769b');
+ ctx.save();ctx.shadowColor='#58f5ff';ctx.shadowBlur=25;ctx.fillStyle=g;ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,TAU);ctx.fill();ctx.restore();
+ ctx.strokeStyle='#cfffff';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(player.x,player.y,player.r+4,0,TAU);ctx.stroke();
+ // Particles
+ for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);glow(p.x,p.y,p.r,p.color,8)}ctx.globalAlpha=1;
+ // Touch target ripple
+ if(pointer.active){ctx.strokeStyle='#58f5ff55';ctx.lineWidth=1;ctx.beginPath();ctx.arc(pointer.x,pointer.y,15+Math.sin(elapsed*8)*3,0,TAU);ctx.stroke()}
+}
+function loop(now){
+ if(!running||paused)return;
+ const dt=Math.min((now-last)/1000,.033);last=now;
+ update(dt);draw();
+ if(running)requestAnimationFrame(loop);
+}
+draw();
+})();
+</script>
+</body>
+</html>
